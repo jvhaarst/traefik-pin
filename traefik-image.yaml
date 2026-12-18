@@ -1,0 +1,9 @@
+# The pinned Traefik image for the k3s cluster at home.
+#
+# This one file is the whole point of this repository: it exists so that Renovate has
+# something it can see. The deployed value lives inside a YAML *string*
+# (HelmChartConfig/traefik .spec.valuesContent) in a repository with no git remote, and
+# Renovate can watch neither of those things.
+#
+# renovate: datasource=docker depName=traefik
+image: traefik:3.7.23

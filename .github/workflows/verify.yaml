@@ -1,0 +1,74 @@
+name: Verify the pinned image
+
+# This is the check Renovate automerge gates on, so it must stay required and must
+# actually be capable of failing. It answers the two questions that decide whether the
+# cluster can run the tag Renovate just proposed:
+#   1. does the tag exist at all?
+#   2. is it built for BOTH architectures in the cluster?
+# The nodes are four arm64 Raspberry Pis and one amd64 mini PC. An amd64-only tag would
+# roll out, crash-loop on four of five nodes and take the ingress with it.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read the pinned image
+        id: pin
+        run: |
+          set -euo pipefail
+          image=$(yq -r '.image' traefik-image.yaml)
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "repo=${image%%:*}" >> "$GITHUB_OUTPUT"
+          echo "tag=${image##*:}" >> "$GITHUB_OUTPUT"
+          echo "Pinned: $image"
+
+      - name: The tag exists and is multi-arch
+        run: |
+          set -euo pipefail
+          repo='${{ steps.pin.outputs.repo }}'
+          tag='${{ steps.pin.outputs.tag }}'
+
+          token=$(curl -fsS "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/${repo}:pull" | jq -r .token)
+
+          # A manifest LIST is required. A single-arch manifest has no .manifests, which
+          # is itself the failure we are looking for.
+          arches=$(curl -fsS \
+            -H "Authorization: Bearer ${token}" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json' \
+            -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://registry-1.docker.io/v2/library/${repo}/manifests/${tag}" \
+            | jq -r '[.manifests[]? | select(.platform.os=="linux")
+                      | .platform.architecture + (.platform.variant // "")] | unique | join(" ")')
+
+          echo "Architectures: ${arches:-none}"
+
+          for need in amd64 arm64v8; do
+            case " $arches " in
+              *" $need "*) echo "ok: $need" ;;
+              *) echo "FAIL: ${repo}:${tag} has no linux/${need}; the cluster is mixed amd64 + arm64"; exit 1 ;;
+            esac
+          done
+
+      - name: Stay on the 3.7 line
+        run: |
+          set -euo pipefail
+          tag='${{ steps.pin.outputs.tag }}'
+          case "$tag" in
+            3.7.*) echo "ok: $tag is on the 3.7 line" ;;
+            *) echo "FAIL: $tag leaves the 3.7 line. k3s ships Helm chart 40.1.x, which expects 3.7.x."
+               echo "Moving to 3.8 or later means upgrading the chart first - see README.md."
+               exit 1 ;;
+          esac
