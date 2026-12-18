@@ -17,17 +17,18 @@
   ],
   "packageRules": [
     {
-      "description": "NO automerge here, deliberately. This repository is private, and on a free plan GitHub allows neither rulesets nor auto-merge on a private repository: `allow_auto_merge` silently stays false and POST /rulesets answers 403 'Upgrade to GitHub Pro or make this repository public'. Enabling platformAutomerge anyway would merge Renovate's PRs with nothing gating them, which is worse than merging by hand. CI still runs on every PR - read it, then merge. Make the repository public and this becomes the usual automerge block, gated on the `verify` check pinned to integration_id 15368.",
       "matchUpdateTypes": [
         "minor",
         "patch",
         "digest",
         "pin"
       ],
-      "automerge": false
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
     },
     {
-      "description": "3.8 needs a newer Helm chart than the 40.1.x k3s ships, so a minor is a human decision whatever the automerge setting is.",
+      "description": "3.8 needs a newer Helm chart than the 40.1.x k3s ships, so leaving the 3.7 line is a human decision. CI refuses it too: verify.yaml fails any tag that is not 3.7.x, so the automerge above can never carry one through.",
       "matchDepNames": [
         "traefik"
       ],
@@ -35,6 +36,7 @@
         "minor",
         "major"
       ],
+      "automerge": false,
       "dependencyDashboardApproval": true
     }
   ]
